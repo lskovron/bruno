@@ -1,5 +1,21 @@
 import React, { useState, useEffect } from 'react';
 import { createTrick, getAllTricks } from '../utils/trickService';
+import MobileWrapper from './MobileWrapper';
+import {
+  TextField,
+  Button,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Paper,
+  Alert,
+  Typography,
+  Box,
+  CircularProgress
+} from '@mui/material';
 
 function AddTrick() {
   const [name, setName] = useState('');
@@ -59,89 +75,100 @@ function AddTrick() {
   };
 
   return (
-    <div>
-      <h1>Add Trick</h1>
+    <MobileWrapper>
+      <Typography variant="h4" component="h1" gutterBottom>
+        Add Trick
+      </Typography>
       <form onSubmit={handleSubmit}>
         {error && (
-          <div style={{ color: 'red', marginBottom: '10px' }}>
+          <Alert severity="error" sx={{ mb: 2 }}>
             {error}
-          </div>
+          </Alert>
         )}
         {success && (
-          <div style={{ color: 'green', marginBottom: '10px' }}>
+          <Alert severity="success" sx={{ mb: 2 }}>
             Trick created successfully!
-          </div>
+          </Alert>
         )}
-        <div>
-          <label htmlFor="name">
-            Name <span style={{ color: 'red' }}>*</span>
-          </label>
-          <input
-            type="text"
-            id="name"
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, mb: 3, width: '100%' }}>
+          <TextField
+            label="Name"
+            required
             value={name}
             onChange={(e) => setName(e.target.value)}
-            required
             disabled={loading}
+            fullWidth
+            sx={{ width: '100%' }}
           />
-        </div>
-        <div>
-          <label htmlFor="priority">
-            Priority <span style={{ color: 'red' }}>*</span>
-          </label>
-          <input
+          <TextField
+            label="Priority"
             type="number"
-            id="priority"
+            required
             value={priority}
             onChange={(e) => setPriority(e.target.value)}
-            required
             disabled={loading}
-            min="1"
-            step="1"
+            inputProps={{ min: 1, step: 1 }}
+            fullWidth
+            sx={{ width: '100%' }}
           />
-        </div>
-        <div>
-          <label htmlFor="description">Description (optional)</label>
-          <textarea
-            id="description"
+          <TextField
+            label="Description (optional)"
+            multiline
+            rows={3}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             disabled={loading}
+            fullWidth
+            sx={{ width: '100%' }}
           />
-        </div>
-        <button type="submit" disabled={loading}>
-          {loading ? 'Saving...' : 'Save'}
-        </button>
+          <Button
+            type="submit"
+            variant="contained"
+            disabled={loading}
+            fullWidth
+            sx={{ width: '100%' }}
+          >
+            {loading ? <CircularProgress size={24} /> : 'Save'}
+          </Button>
+        </Box>
       </form>
 
-      <div style={{ marginTop: '40px' }}>
-        <h2>Existing Tricks</h2>
+      <Box sx={{ mt: 5 }}>
+        <Typography variant="h5" component="h2" gutterBottom>
+          Existing Tricks
+        </Typography>
         {loadingTricks ? (
-          <p>Loading tricks...</p>
+          <Box sx={{ display: 'flex', justifyContent: 'center', p: 3 }}>
+            <CircularProgress />
+          </Box>
         ) : tricks.length === 0 ? (
-          <p>No tricks yet. Create one above!</p>
+          <Typography variant="body1" color="text.secondary">
+            No tricks yet. Create one above!
+          </Typography>
         ) : (
-          <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: '20px' }}>
-            <thead>
-              <tr style={{ borderBottom: '2px solid #ccc' }}>
-                <th style={{ textAlign: 'left', padding: '10px' }}>Priority</th>
-                <th style={{ textAlign: 'left', padding: '10px' }}>Name</th>
-                <th style={{ textAlign: 'left', padding: '10px' }}>Description</th>
-              </tr>
-            </thead>
-            <tbody>
-              {tricks.map((trick) => (
-                <tr key={trick.id} style={{ borderBottom: '1px solid #eee' }}>
-                  <td style={{ padding: '10px' }}>{trick.priority ?? '-'}</td>
-                  <td style={{ padding: '10px' }}>{trick.name}</td>
-                  <td style={{ padding: '10px' }}>{trick.description || '-'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <TableContainer component={Paper} sx={{ width: '100%', overflowX: 'auto' }}>
+            <Table sx={{ width: '100%', tableLayout: 'auto' }}>
+              <TableHead>
+                <TableRow>
+                  <TableCell>Priority</TableCell>
+                  <TableCell>Name</TableCell>
+                  <TableCell>Description</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {tricks.map((trick) => (
+                  <TableRow key={trick.id}>
+                    <TableCell>{trick.priority ?? '-'}</TableCell>
+                    <TableCell>{trick.name}</TableCell>
+                    <TableCell sx={{ wordBreak: 'break-word' }}>{trick.description || '-'}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
         )}
-      </div>
-    </div>
+      </Box>
+    </MobileWrapper>
   );
 }
 

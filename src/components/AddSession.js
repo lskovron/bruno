@@ -1,7 +1,33 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getAllTricks } from '../utils/trickService';
-import { createTrickSession, createSession } from '../utils/sessionService';
+import { createTrickSession, createSession, getAllSessions } from '../utils/sessionService';
+import { getAllTrainers, createTrainer } from '../utils/trainerService';
+import MobileWrapper from './MobileWrapper';
+import {
+  Typography,
+  Box,
+  Paper,
+  Select,
+  MenuItem,
+  FormControl,
+  InputLabel,
+  TextField,
+  Button,
+  IconButton,
+  Checkbox,
+  FormControlLabel,
+  Rating,
+  Chip,
+  Autocomplete,
+  CircularProgress,
+  Alert,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions
+} from '@mui/material';
+import { Add as AddIcon } from '@mui/icons-material';
 
 function AddSession() {
   const navigate = useNavigate();
@@ -10,6 +36,13 @@ function AddSession() {
   const [selectedTricks, setSelectedTricks] = useState({});
   const [loading, setLoading] = useState(true);
   const [duration, setDuration] = useState(0);
+  const [trainers, setTrainers] = useState([]);
+  const [selectedTrainers, setSelectedTrainers] = useState([]);
+  const [trainerSearch, setTrainerSearch] = useState('');
+  const [showAddTrainer, setShowAddTrainer] = useState(false);
+  const [newTrainerName, setNewTrainerName] = useState('');
+  const [trainerError, setTrainerError] = useState('');
+  const [openModal, setOpenModal] = useState(null); // trickId or null
 
   const getDefaultTimeOfDay = () => {
     const hour = new Date().getHours();
@@ -29,7 +62,9 @@ function AddSession() {
 
   useEffect(() => {
     fetchTricks();
+    fetchTrainers();
   }, []);
+
 
   const fetchTricks = async () => {
     try {
@@ -43,21 +78,110 @@ function AddSession() {
     }
   };
 
-  const handleTrickToggle = (trickId) => {
-    setSelectedTricks(prev => {
-      if (prev[trickId]) {
-        // Remove trick from selection
-        const newState = { ...prev };
-        delete newState[trickId];
-        return newState;
+  const fetchTrainers = async () => {
+    try {
+      const allTrainers = await getAllTrainers();
+      setTrainers(allTrainers);
+      
+      // Get the most recent session to default trainers
+      try {
+        const allSessions = await getAllSessions();
+        if (allSessions.length > 0 && selectedTrainers.length === 0) {
+          const mostRecentSession = allSessions[0]; // Already sorted by created_at descending
+          if (mostRecentSession.trainer_ids && Array.isArray(mostRecentSession.trainer_ids) && mostRecentSession.trainer_ids.length > 0) {
+            setSelectedTrainers(mostRecentSession.trainer_ids);
+          } else if (allTrainers.length > 0) {
+            // Fallback to first trainer if no recent session has trainers
+            setSelectedTrainers([allTrainers[0].id]);
+          }
+        } else if (allTrainers.length > 0 && selectedTrainers.length === 0) {
+          // Fallback to first trainer if no sessions exist
+          setSelectedTrainers([allTrainers[0].id]);
+        }
+      } catch (sessionErr) {
+        console.error('Error fetching sessions for default trainers:', sessionErr);
+        // Fallback to first trainer if session fetch fails
+        if (allTrainers.length > 0 && selectedTrainers.length === 0) {
+          setSelectedTrainers([allTrainers[0].id]);
+        }
+      }
+    } catch (err) {
+      console.error('Error fetching trainers:', err);
+    }
+  };
+
+  const toggleTrainer = (trainerId) => {
+    setSelectedTrainers(prev => {
+      if (prev.includes(trainerId)) {
+        return prev.filter(id => id !== trainerId);
       } else {
-        // Add trick with default values
-        return {
-          ...prev,
-          [trickId]: { rating: 0, notes: '' }
-        };
+        return [...prev, trainerId];
       }
     });
+  };
+
+  const removeTrainer = (trainerId) => {
+    setSelectedTrainers(prev => prev.filter(id => id !== trainerId));
+  };
+
+
+  const handleAddTrainer = async () => {
+    const trimmedName = newTrainerName.trim();
+    
+    if (!trimmedName) {
+      setTrainerError('Trainer name cannot be empty');
+      return;
+    }
+
+    // Check if trainer name already exists (case-insensitive)
+    const nameExists = trainers.some(
+      trainer => trainer.name.toLowerCase() === trimmedName.toLowerCase()
+    );
+
+    if (nameExists) {
+      setTrainerError('A trainer with this name already exists');
+      return;
+    }
+
+    try {
+      setTrainerError('');
+      const newTrainer = await createTrainer({ name: trimmedName });
+      const sortedTrainers = [...trainers, newTrainer].sort((a, b) => a.name.localeCompare(b.name));
+      setTrainers(sortedTrainers);
+      setSelectedTrainers(prev => [...prev, newTrainer.id]);
+      setNewTrainerName('');
+      setShowAddTrainer(false);
+    } catch (err) {
+      console.error('Error creating trainer:', err);
+      setTrainerError(err.message || 'Failed to create trainer');
+    }
+  };
+
+  const handleTrickButtonClick = (trickId) => {
+    // If trick is not selected, add it with default values
+    if (!selectedTricks[trickId]) {
+      setSelectedTricks(prev => ({
+        ...prev,
+        [trickId]: { rating: 0, notes: '' }
+      }));
+    }
+    // Open modal for this trick
+    setOpenModal(trickId);
+  };
+
+  const handleCloseModal = () => {
+    setOpenModal(null);
+  };
+
+  const handleRemoveTrick = (trickId) => {
+    setSelectedTricks(prev => {
+      const newState = { ...prev };
+      delete newState[trickId];
+      return newState;
+    });
+    if (openModal === trickId) {
+      setOpenModal(null);
+    }
   };
 
   const handleRatingChange = (trickId, rating) => {
@@ -105,7 +229,8 @@ function AddSession() {
         date: date,
         time_of_day: timeOfDay,
         duration: duration,
-        trick_session_ids: trickSessionIds
+        trick_session_ids: trickSessionIds,
+        trainer_ids: selectedTrainers.length > 0 ? selectedTrainers : null
       });
 
       // Redirect to success page
@@ -118,197 +243,278 @@ function AddSession() {
 
   const StarRating = ({ trickId, currentRating }) => {
     return (
-      <div style={{ display: 'flex', gap: '5px', marginTop: '5px' }}>
-        {[1, 2, 3, 4, 5].map(star => (
-          <button
-            key={star}
-            type="button"
-            onClick={() => handleRatingChange(trickId, star)}
-            style={{
-              background: 'none',
-              border: 'none',
-              cursor: 'pointer',
-              fontSize: '20px',
-              color: star <= currentRating ? '#ffc107' : '#ccc',
-              padding: 0
-            }}
-          >
-            ★
-          </button>
-        ))}
-      </div>
+      <Rating
+        value={currentRating}
+        onChange={(event, newValue) => {
+          if (newValue !== null) {
+            handleRatingChange(trickId, newValue);
+          }
+        }}
+        size="small"
+      />
     );
   };
 
   return (
-    <div>
-      <h1>Add Session</h1>
+    <MobileWrapper>
+      <Typography variant="h4" component="h1" gutterBottom>
+        Add Session
+      </Typography>
       {loading ? (
-        <p>Loading tricks...</p>
+        <Box sx={{ display: 'flex', justifyContent: 'center', p: 3 }}>
+          <CircularProgress />
+        </Box>
       ) : tricks.length === 0 ? (
-        <p>No tricks available. Please add tricks first.</p>
+        <Typography variant="body1" color="text.secondary">
+          No tricks available. Please add tricks first.
+        </Typography>
       ) : (
-        <div>
-          <div style={{ marginBottom: '30px', padding: '20px', border: '1px solid #ddd', borderRadius: '4px', backgroundColor: '#f9f9f9' }}>
-            <div style={{ marginBottom: '15px' }}>
-              <label htmlFor="timeOfDay" style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold' }}>
-                Time of Day:
-              </label>
-              <select
-                id="timeOfDay"
-                value={timeOfDay}
-                onChange={(e) => setTimeOfDay(e.target.value)}
-                style={{
-                  padding: '8px',
-                  fontSize: '16px',
-                  borderRadius: '4px',
-                  border: '1px solid #ccc',
-                  minWidth: '150px'
-                }}
-              >
-                <option value="morning">Morning</option>
-                <option value="midday">Midday</option>
-                <option value="afternoon">Afternoon</option>
-                <option value="evening">Evening</option>
-              </select>
-            </div>
-            <div style={{ marginBottom: '15px' }}>
-              <label htmlFor="date" style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold' }}>
-                Date:
-              </label>
-              <input
+        <Box>
+          <Paper sx={{ p: 2, mb: 3, bgcolor: 'grey.50', width: '100%', boxSizing: 'border-box' }}>
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, width: '100%' }}>
+              <FormControl fullWidth sx={{ width: '100%' }}>
+                <InputLabel>Time of Day</InputLabel>
+                <Select
+                  value={timeOfDay}
+                  onChange={(e) => setTimeOfDay(e.target.value)}
+                  label="Time of Day"
+                >
+                  <MenuItem value="morning">Morning</MenuItem>
+                  <MenuItem value="midday">Midday</MenuItem>
+                  <MenuItem value="afternoon">Afternoon</MenuItem>
+                  <MenuItem value="evening">Evening</MenuItem>
+                </Select>
+              </FormControl>
+              <TextField
+                label="Date"
                 type="date"
-                id="date"
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
-                style={{
-                  padding: '8px',
-                  fontSize: '16px',
-                  borderRadius: '4px',
-                  border: '1px solid #ccc'
-                }}
+                InputLabelProps={{ shrink: true }}
+                fullWidth
+                sx={{ width: '100%' }}
               />
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <label htmlFor="duration" style={{ fontWeight: 'bold' }}>
-                Duration:
-              </label>
-              <button
-                type="button"
-                onClick={() => handleDurationChange(-5)}
-                style={{
-                  padding: '5px 15px',
-                  fontSize: '18px',
-                  cursor: 'pointer',
-                  border: '1px solid #ccc',
-                  borderRadius: '4px',
-                  backgroundColor: '#fff'
+              <Autocomplete
+                multiple
+                options={trainers}
+                getOptionLabel={(option) => option.name}
+                value={trainers.filter(t => selectedTrainers.includes(t.id))}
+                onChange={(event, newValue) => {
+                  setSelectedTrainers(newValue.map(t => t.id));
                 }}
-              >
-                −
-              </button>
-              <input
-                type="number"
-                id="duration"
-                value={duration}
-                onChange={(e) => setDuration(Math.max(0, parseInt(e.target.value) || 0))}
-                min="0"
-                style={{
-                  width: '80px',
-                  padding: '5px',
-                  textAlign: 'center',
-                  border: '1px solid #ccc',
-                  borderRadius: '4px'
+                inputValue={trainerSearch}
+                onInputChange={(event, newInputValue) => {
+                  setTrainerSearch(newInputValue);
                 }}
-              />
-              <button
-                type="button"
-                onClick={() => handleDurationChange(5)}
-                style={{
-                  padding: '5px 15px',
-                  fontSize: '18px',
-                  cursor: 'pointer',
-                  border: '1px solid #ccc',
-                  borderRadius: '4px',
-                  backgroundColor: '#fff'
-                }}
-              >
-                +
-              </button>
-            </div>
-          </div>
-          <h2>Select Tricks</h2>
-          {tricks.map((trick) => {
-            const isSelected = !!selectedTricks[trick.id];
-            const trickData = selectedTricks[trick.id] || { rating: 0, notes: '' };
-            
-            return (
-              <div key={trick.id} style={{ marginBottom: '20px', padding: '10px', border: '1px solid #eee', borderRadius: '4px' }}>
-                <label style={{ display: 'flex', alignItems: 'center', cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    checked={isSelected}
-                    onChange={() => handleTrickToggle(trick.id)}
-                    style={{ marginRight: '10px' }}
-                  />
-                  <span>
-                    {trick.name}
-                    {trick.description && (
-                      <span style={{ color: '#666', marginLeft: '10px' }}>
-                        - {trick.description}
-                      </span>
-                    )}
-                  </span>
-                </label>
-                
-                {isSelected && (
-                  <div style={{ marginLeft: '30px', marginTop: '15px' }}>
-                    <div style={{ marginBottom: '10px' }}>
-                      <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold' }}>
-                        Rating:
-                      </label>
-                      <StarRating trickId={trick.id} currentRating={trickData.rating} />
-                    </div>
-                    <div>
-                      <label htmlFor={`notes-${trick.id}`} style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold' }}>
-                        Notes (optional):
-                      </label>
-                      <textarea
-                        id={`notes-${trick.id}`}
-                        value={trickData.notes}
-                        onChange={(e) => handleNotesChange(trick.id, e.target.value)}
-                        placeholder="Add notes about this trick..."
-                        style={{ width: '100%', minHeight: '60px', padding: '8px', borderRadius: '4px', border: '1px solid #ccc' }}
-                      />
-                    </div>
-                  </div>
+                renderInput={(params) => (
+                  <TextField {...params} label="Trainers" placeholder="Search trainers..." />
                 )}
-              </div>
-            );
-          })}
-          <div style={{ marginTop: '40px', textAlign: 'center' }}>
-            <button
-              type="button"
+                renderTags={(value, getTagProps) =>
+                  value.map((option, index) => (
+                    <Chip
+                      label={option.name}
+                      {...getTagProps({ index })}
+                      onDelete={() => removeTrainer(option.id)}
+                      key={option.id}
+                    />
+                  ))
+                }
+                renderOption={(props, option) => (
+                  <li {...props} key={option.id}>
+                    <Checkbox checked={selectedTrainers.includes(option.id)} />
+                    {option.name}
+                  </li>
+                )}
+                ListboxProps={{
+                  style: { maxHeight: '200px' }
+                }}
+                noOptionsText={
+                  <Box>
+                    <Button
+                      startIcon={<AddIcon />}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setShowAddTrainer(!showAddTrainer);
+                        setTrainerError('');
+                        setNewTrainerName('');
+                      }}
+                      fullWidth
+                      sx={{ justifyContent: 'flex-start' }}
+                    >
+                      Add Trainer
+                    </Button>
+                    {showAddTrainer && (
+                      <Box sx={{ p: 2, borderTop: 1, borderColor: 'divider' }}>
+                        <Box sx={{ display: 'flex', gap: 1, mb: 1 }}>
+                          <TextField
+                            size="small"
+                            placeholder="Enter trainer name"
+                            value={newTrainerName}
+                            onChange={(e) => {
+                              setNewTrainerName(e.target.value);
+                              setTrainerError('');
+                            }}
+                            onKeyPress={(e) => {
+                              if (e.key === 'Enter') {
+                                handleAddTrainer();
+                              }
+                            }}
+                            fullWidth
+                          />
+                          <Button
+                            variant="contained"
+                            onClick={handleAddTrainer}
+                            size="small"
+                          >
+                            Save
+                          </Button>
+                        </Box>
+                        {trainerError && (
+                          <Alert severity="error" sx={{ mt: 1 }}>
+                            {trainerError}
+                          </Alert>
+                        )}
+                      </Box>
+                    )}
+                  </Box>
+                }
+                fullWidth
+                sx={{ width: '100%' }}
+              />
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 2, width: '100%', flexWrap: 'wrap' }}>
+                <Typography sx={{ minWidth: 'fit-content' }}>Duration:</Typography>
+                <IconButton
+                  onClick={() => handleDurationChange(-5)}
+                  size="small"
+                >
+                  −
+                </IconButton>
+                <TextField
+                  type="number"
+                  value={duration}
+                  onChange={(e) => setDuration(Math.max(0, parseInt(e.target.value) || 0))}
+                  inputProps={{ min: 0 }}
+                  sx={{ width: '80px' }}
+                  size="small"
+                />
+                <IconButton
+                  onClick={() => handleDurationChange(5)}
+                  size="small"
+                >
+                  +
+                </IconButton>
+              </Box>
+            </Box>
+          </Paper>
+          <Typography variant="h5" component="h2" gutterBottom sx={{ mt: 3 }}>
+            Select Tricks
+          </Typography>
+          <Box sx={{ width: '100%' }}>
+            {tricks.map((trick) => {
+              const isSelected = !!selectedTricks[trick.id];
+              const trickData = selectedTricks[trick.id] || { rating: 0, notes: '' };
+              
+              return (
+                <Box key={trick.id} sx={{ mb: 2, width: '100%' }}>
+                  <Button
+                    variant={isSelected ? "contained" : "outlined"}
+                    onClick={() => handleTrickButtonClick(trick.id)}
+                    fullWidth
+                    sx={{ 
+                      justifyContent: 'flex-start',
+                      textTransform: 'none',
+                      py: 1.5,
+                      mb: 1
+                    }}
+                  >
+                    <Box sx={{ textAlign: 'left', width: '100%' }}>
+                      <Typography variant="body1" component="div">
+                        {trick.name}
+                      </Typography>
+                      {trick.description && (
+                        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                          {trick.description}
+                        </Typography>
+                      )}
+                      {isSelected && (
+                        <Typography variant="caption" display="block" sx={{ mt: 0.5 }}>
+                          Rating: {trickData.rating}/5 {trickData.notes ? '• Has notes' : ''}
+                        </Typography>
+                      )}
+                    </Box>
+                  </Button>
+                  
+                  {isSelected && (
+                    <Button
+                      variant="text"
+                      color="error"
+                      size="small"
+                      onClick={() => handleRemoveTrick(trick.id)}
+                      sx={{ mt: 0.5 }}
+                    >
+                      Remove
+                    </Button>
+                  )}
+                </Box>
+              );
+            })}
+          </Box>
+          
+          {/* Modal for rating and notes */}
+          {openModal && selectedTricks[openModal] && (
+            <Dialog
+              open={openModal !== null}
+              onClose={handleCloseModal}
+              maxWidth="sm"
+              fullWidth
+            >
+              <DialogTitle>
+                {tricks.find(t => t.id === openModal)?.name || 'Trick Details'}
+              </DialogTitle>
+              <DialogContent>
+                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3, pt: 2 }}>
+                  <Box>
+                    <Typography variant="body2" fontWeight="bold" gutterBottom>
+                      Rating:
+                    </Typography>
+                    <StarRating 
+                      trickId={openModal} 
+                      currentRating={selectedTricks[openModal].rating} 
+                    />
+                  </Box>
+                  <TextField
+                    label="Notes (optional)"
+                    multiline
+                    rows={4}
+                    value={selectedTricks[openModal].notes}
+                    onChange={(e) => handleNotesChange(openModal, e.target.value)}
+                    placeholder="Add notes about this trick..."
+                    fullWidth
+                  />
+                </Box>
+              </DialogContent>
+              <DialogActions>
+                <Button onClick={handleCloseModal} variant="contained" fullWidth>
+                  Close
+                </Button>
+              </DialogActions>
+            </Dialog>
+          )}
+          <Box sx={{ mt: 4, textAlign: 'center', width: '100%' }}>
+            <Button
+              variant="contained"
+              size="large"
               onClick={handleSaveSession}
-              style={{
-                padding: '12px 30px',
-                fontSize: '16px',
-                fontWeight: 'bold',
-                cursor: 'pointer',
-                border: 'none',
-                borderRadius: '4px',
-                backgroundColor: '#007bff',
-                color: '#fff'
-              }}
+              fullWidth
+              sx={{ width: '100%' }}
             >
               Save Session
-            </button>
-          </div>
-        </div>
+            </Button>
+          </Box>
+        </Box>
       )}
-    </div>
+    </MobileWrapper>
   );
 }
 
 export default AddSession;
-

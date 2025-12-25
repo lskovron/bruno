@@ -1,20 +1,38 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
+import MobileWrapper from './MobileWrapper';
+import { Typography, Button, Box, Alert } from '@mui/material';
 
 function Success() {
   return (
-    <div>
-      <h1>Success!</h1>
-      <p>Your session has been saved successfully.</p>
-      <div style={{ marginTop: '20px' }}>
-        <Link to="/add-session" style={{ marginRight: '10px' }}>
+    <MobileWrapper>
+      <Typography variant="h4" component="h1" gutterBottom>
+        Success!
+      </Typography>
+      <Alert severity="success" sx={{ mb: 3 }}>
+        Your session has been saved successfully.
+      </Alert>
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, width: '100%' }}>
+        <Button
+          component={Link}
+          to="/add-session"
+          variant="contained"
+          fullWidth
+          sx={{ width: '100%' }}
+        >
           Add Another Session
-        </Link>
-        <Link to="/summary">
+        </Button>
+        <Button
+          component={Link}
+          to="/summary"
+          variant="outlined"
+          fullWidth
+          sx={{ width: '100%' }}
+        >
           View Summary
-        </Link>
-      </div>
-    </div>
+        </Button>
+      </Box>
+    </MobileWrapper>
   );
 }
 

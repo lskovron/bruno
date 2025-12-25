@@ -6,7 +6,7 @@ export const getAllSessions = async () => {
   const { data: sessions, error } = await supabase
     .from('session')
     .select('*')
-    .order('created_at', { ascending: false });
+    .order('date', { ascending: true });
 
   if (error) {
     console.error('Error fetching sessions:', error);
@@ -88,5 +88,18 @@ export const createTrickSession = async (trickSessionData) => {
     throw error;
   }
   return trickSession;
+};
+
+// Get all trick_session entries
+export const getAllTrickSessions = async () => {
+  const { data: trickSessions, error } = await supabase
+    .from('trick_session')
+    .select('*');
+
+  if (error) {
+    console.error('Error fetching trick_sessions:', error);
+    throw error;
+  }
+  return trickSessions || [];
 };
 

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { createTrick, getAllTricks } from '../utils/trickService';
+import { createTrick, getAllTricks, updateTrick } from '../utils/trickService';
 import MobileWrapper from './MobileWrapper';
 import {
   TextField,
@@ -14,18 +14,23 @@ import {
   Alert,
   Typography,
   Box,
-  CircularProgress
+  CircularProgress,
+  Checkbox,
+  FormControlLabel,
+  IconButton
 } from '@mui/material';
+import { Star, StarBorder } from '@mui/icons-material';
 
 function AddTrick() {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [priority, setPriority] = useState('1');
+  const [isStarred, setIsStarred] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
   const [tricks, setTricks] = useState([]);
   const [loadingTricks, setLoadingTricks] = useState(true);
+  const [updatingTrickId, setUpdatingTrickId] = useState(null);
 
   useEffect(() => {
     fetchTricks();
@@ -35,13 +40,7 @@ function AddTrick() {
     try {
       setLoadingTricks(true);
       const allTricks = await getAllTricks();
-      // Sort by priority (ascending, lower numbers first)
-      const sortedTricks = [...allTricks].sort((a, b) => {
-        const priorityA = a.priority ?? 999; // Treat null/undefined as high priority
-        const priorityB = b.priority ?? 999;
-        return priorityA - priorityB;
-      });
-      setTricks(sortedTricks);
+      setTricks(allTricks);
     } catch (err) {
       console.error('Error fetching tricks:', err);
     } finally {
@@ -59,18 +58,32 @@ function AddTrick() {
       await createTrick({
         name: name.trim(),
         description: description.trim() || null,
-        priority: parseInt(priority, 10) || 1
+        is_starred: isStarred
       });
       setSuccess(true);
       setName('');
       setDescription('');
-      setPriority('1');
+      setIsStarred(false);
       // Refresh the tricks list
       await fetchTricks();
     } catch (err) {
       setError(err.message || 'Failed to create trick');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleToggleStarred = async (trickId, currentStarredStatus) => {
+    try {
+      setUpdatingTrickId(trickId);
+      await updateTrick(trickId, { is_starred: !currentStarredStatus });
+      // Refresh the tricks list
+      await fetchTricks();
+    } catch (err) {
+      console.error('Error toggling starred status:', err);
+      setError(err.message || 'Failed to update starred status');
+    } finally {
+      setUpdatingTrickId(null);
     }
   };
 
@@ -100,16 +113,15 @@ function AddTrick() {
             fullWidth
             sx={{ width: '100%' }}
           />
-          <TextField
-            label="Priority"
-            type="number"
-            required
-            value={priority}
-            onChange={(e) => setPriority(e.target.value)}
-            disabled={loading}
-            inputProps={{ min: 1, step: 1 }}
-            fullWidth
-            sx={{ width: '100%' }}
+          <FormControlLabel
+            control={
+              <Checkbox
+                checked={isStarred}
+                onChange={(e) => setIsStarred(e.target.checked)}
+                disabled={loading}
+              />
+            }
+            label="Starred"
           />
           <TextField
             label="Description (optional)"
@@ -150,7 +162,7 @@ function AddTrick() {
             <Table sx={{ width: '100%', tableLayout: 'auto' }}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Priority</TableCell>
+                  <TableCell>Starred</TableCell>
                   <TableCell>Name</TableCell>
                   <TableCell>Description</TableCell>
                 </TableRow>
@@ -158,7 +170,22 @@ function AddTrick() {
               <TableBody>
                 {tricks.map((trick) => (
                   <TableRow key={trick.id}>
-                    <TableCell>{trick.priority ?? '-'}</TableCell>
+                    <TableCell>
+                      <IconButton
+                        onClick={() => handleToggleStarred(trick.id, trick.is_starred)}
+                        disabled={updatingTrickId === trick.id}
+                        size="small"
+                        color={trick.is_starred ? 'primary' : 'default'}
+                      >
+                        {updatingTrickId === trick.id ? (
+                          <CircularProgress size={20} />
+                        ) : trick.is_starred ? (
+                          <Star />
+                        ) : (
+                          <StarBorder />
+                        )}
+                      </IconButton>
+                    </TableCell>
                     <TableCell>{trick.name}</TableCell>
                     <TableCell sx={{ wordBreak: 'break-word' }}>{trick.description || '-'}</TableCell>
                   </TableRow>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { getAllTricks } from '../utils/trickService';
 import { getAllSessions, getAllTrickSessions } from '../utils/sessionService';
 import { getAllTrainers } from '../utils/trainerService';
@@ -17,6 +17,7 @@ import {
   Rating,
   Chip
 } from '@mui/material';
+import { Close } from '@mui/icons-material';
 
 function Summary() {
   const [tricks, setTricks] = useState([]);
@@ -27,10 +28,27 @@ function Summary() {
   const [popupData, setPopupData] = useState(null);
   const [popupPosition, setPopupPosition] = useState({ top: 0, left: 0 });
   const [arrowOffset, setArrowOffset] = useState(20);
+  const tableContainerRef = useRef(null);
 
   useEffect(() => {
     fetchData();
   }, []);
+
+  // Scroll table to the right after all data loads
+  useEffect(() => {
+    if (!loading && sessions.length > 0 && tricks.length > 0 && tableContainerRef.current) {
+      // Use setTimeout to ensure the table is fully rendered with all data
+      setTimeout(() => {
+        if (tableContainerRef.current) {
+          tableContainerRef.current.scrollLeft = tableContainerRef.current.scrollWidth;
+          // tableContainerRef.current.scrollBy({
+          //   left: tableContainerRef.current.scrollWidth,
+          //   behavior: 'smooth' // adds smooth animation
+          // })
+        }
+      }, 100);
+    }
+  }, [loading, sessions.length, tricks.length]);
 
   const fetchData = async () => {
     try {
@@ -77,11 +95,59 @@ function Summary() {
     return null;
   };
 
+  // Helper to check if a trick existed before a session date
+  const isTrickCreatedBeforeSession = (trick, session) => {
+    if (!trick.created_at) return true; // If no created_at, assume it always existed
+    
+    const trickCreatedAt = new Date(trick.created_at);
+    const sessionDate = new Date(session.date);
+    
+    // Compare dates (ignore time, just compare the date)
+    // Set both to midnight for accurate date comparison
+    trickCreatedAt.setHours(0, 0, 0, 0);
+    sessionDate.setHours(0, 0, 0, 0);
+    
+    return trickCreatedAt <= sessionDate;
+  };
+
+  // Helper to calculate success rating for a trick
+  const calculateSuccessRating = (trick) => {
+    let successCount = 0;
+    let totalRatedCount = 0;
+
+    sessions.forEach(session => {
+      // Only count sessions where the trick existed
+      if (!isTrickCreatedBeforeSession(trick, session)) {
+        return;
+      }
+
+      const tsData = getTrickSessionData(trick.id, session.id);
+      if (tsData && tsData.rating) {
+        totalRatedCount++;
+        if (tsData.rating >= 4) {
+          successCount++;
+        }
+      }
+    });
+
+    if (totalRatedCount === 0) {
+      return '0% (0/0)';
+    }
+
+    const percentage = Math.round((successCount / totalRatedCount) * 100);
+    return `${percentage}% (${successCount}/${totalRatedCount})`;
+  };
+
   const formatSessionHeader = (session) => {
-    const date = new Date(session.date);
+    // Parse the date string and format it in Mountain Time
+    const dateStr = session.date;
+    // If date is in YYYY-MM-DD format, create a date object
+    const date = new Date(dateStr + 'T00:00:00');
+    // Format in Mountain Time timezone
     const formattedDate = date.toLocaleDateString('en-US', { 
       month: 'short', 
-      day: 'numeric' 
+      day: 'numeric',
+      timeZone: 'America/Denver'
     });
     const timeOfDay = session.time_of_day ? session.time_of_day.charAt(0).toUpperCase() + session.time_of_day.slice(1) : '';
     return (
@@ -294,7 +360,7 @@ function Summary() {
         </Paper>
       )}
       <Box sx={{ overflowX: 'auto', overflowY: 'auto', maxHeight: '70vh', mt: 2.5, position: 'relative' }}>
-        <TableContainer component={Paper}>
+        <TableContainer component={Paper} ref={tableContainerRef}>
           <Table size="small" sx={{ width: 'auto' }}>
             <TableHead>
               <TableRow>
@@ -324,6 +390,16 @@ function Summary() {
                     {formatSessionHeader(session)}
                   </TableCell>
                 ))}
+                <TableCell
+                  align="center"
+                  sx={{
+                    whiteSpace: 'nowrap',
+                    bgcolor: 'grey.100',
+                    fontWeight: 'bold'
+                  }}
+                >
+                  Success Rating
+                </TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -343,7 +419,38 @@ function Summary() {
                   </TableCell>
                   {sessions.map(session => {
                     const tsData = getTrickSessionData(trick.id, session.id);
+                    const trickExisted = isTrickCreatedBeforeSession(trick, session);
                     const cellColor = tsData ? getRatingColor(tsData.rating) : '#f0f0f0';
+                    
+                    // Show X if trick didn't exist yet
+                    if (!trickExisted) {
+                      return (
+                        <TableCell
+                          key={`${trick.id}-${session.id}`}
+                          sx={{
+                            width: '40px',
+                            height: '40px',
+                            bgcolor: '#ffffff',
+                            border: '1px solid #e0e0e0',
+                            p: 0,
+                            textAlign: 'center',
+                            verticalAlign: 'middle'
+                          }}
+                        >
+                          <Box
+                            sx={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              width: '100%',
+                              height: '100%'
+                            }}
+                          >
+                            <Close sx={{ color: '#999', fontSize: '20px' }} />
+                          </Box>
+                        </TableCell>
+                      );
+                    }
                     
                     return (
                       <TableCell
@@ -359,6 +466,16 @@ function Summary() {
                       />
                     );
                   })}
+                  <TableCell
+                    align="center"
+                    sx={{
+                      bgcolor: 'background.paper',
+                      fontWeight: 'bold',
+                      whiteSpace: 'nowrap'
+                    }}
+                  >
+                    {calculateSuccessRating(trick)}
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>

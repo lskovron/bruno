@@ -16,7 +16,6 @@ import {
   Button,
   IconButton,
   Checkbox,
-  FormControlLabel,
   Rating,
   Chip,
   Autocomplete,
@@ -27,7 +26,7 @@ import {
   DialogContent,
   DialogActions
 } from '@mui/material';
-import { Add as AddIcon } from '@mui/icons-material';
+import { Add as AddIcon, Star, CheckCircle } from '@mui/icons-material';
 
 function AddSession() {
   const navigate = useNavigate();
@@ -43,9 +42,33 @@ function AddSession() {
   const [newTrainerName, setNewTrainerName] = useState('');
   const [trainerError, setTrainerError] = useState('');
   const [openModal, setOpenModal] = useState(null); // trickId or null
+  const [ratingErrors, setRatingErrors] = useState(new Set()); // Set of trickIds with rating errors
+
+  // Helper to get current time in Mountain Time
+  const getMountainTime = () => {
+    const now = new Date();
+    // Get Mountain Time components using Intl.DateTimeFormat
+    const formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/Denver',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false
+    });
+    
+    const parts = formatter.formatToParts(now);
+    const hour = parseInt(parts.find(p => p.type === 'hour').value);
+    const year = parts.find(p => p.type === 'year').value;
+    const month = parts.find(p => p.type === 'month').value;
+    const day = parts.find(p => p.type === 'day').value;
+    
+    return { hour, year, month, day };
+  };
 
   const getDefaultTimeOfDay = () => {
-    const hour = new Date().getHours();
+    const { hour } = getMountainTime();
     if (hour >= 5 && hour < 12) return 'morning';
     if (hour >= 12 && hour < 15) return 'midday';
     if (hour >= 15 && hour < 18) return 'afternoon';
@@ -53,8 +76,16 @@ function AddSession() {
   };
 
   const getDefaultDate = () => {
-    const date = new Date();
-    return date.toISOString().split('T')[0]; // Format: YYYY-MM-DD
+    const now = new Date();
+    // Format the current date in Mountain Time as YYYY-MM-DD
+    const formatter = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Denver',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    });
+    // en-CA locale gives us YYYY-MM-DD format directly
+    return formatter.format(now);
   };
 
   const [date, setDate] = useState(getDefaultDate());
@@ -63,6 +94,7 @@ function AddSession() {
   useEffect(() => {
     fetchTricks();
     fetchTrainers();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
 
@@ -110,16 +142,6 @@ function AddSession() {
     }
   };
 
-  const toggleTrainer = (trainerId) => {
-    setSelectedTrainers(prev => {
-      if (prev.includes(trainerId)) {
-        return prev.filter(id => id !== trainerId);
-      } else {
-        return [...prev, trainerId];
-      }
-    });
-  };
-
   const removeTrainer = (trainerId) => {
     setSelectedTrainers(prev => prev.filter(id => id !== trainerId));
   };
@@ -162,7 +184,7 @@ function AddSession() {
     if (!selectedTricks[trickId]) {
       setSelectedTricks(prev => ({
         ...prev,
-        [trickId]: { rating: 0, notes: '' }
+        [trickId]: { rating: null, notes: '' }
       }));
     }
     // Open modal for this trick
@@ -185,6 +207,10 @@ function AddSession() {
   };
 
   const handleRatingChange = (trickId, rating) => {
+    // Only allow ratings 1-5, not 0
+    if (rating === 0 || rating === null) {
+      return;
+    }
     setSelectedTricks(prev => ({
       ...prev,
       [trickId]: {
@@ -192,6 +218,12 @@ function AddSession() {
         rating: rating
       }
     }));
+    // Clear error for this trick when rating is set
+    setRatingErrors(prev => {
+      const newSet = new Set(prev);
+      newSet.delete(trickId);
+      return newSet;
+    });
   };
 
   const handleNotesChange = (trickId, notes) => {
@@ -208,7 +240,38 @@ function AddSession() {
     setDuration(prev => Math.max(0, prev + delta));
   };
 
+  // Check if all selected tricks have valid ratings
+  const areAllRatingsValid = () => {
+    const selectedTrickIds = Object.keys(selectedTricks);
+    if (selectedTrickIds.length === 0) {
+      return false; // No tricks selected
+    }
+    return selectedTrickIds.every(trickId => {
+      const rating = selectedTricks[trickId].rating;
+      return rating && rating >= 1 && rating <= 5;
+    });
+  };
+
   const handleSaveSession = async () => {
+    // Validate that all selected tricks have a rating >= 1
+    const tricksWithoutRating = Object.entries(selectedTricks).filter(
+      ([, trickData]) => !trickData.rating || trickData.rating === 0
+    );
+    
+    if (tricksWithoutRating.length > 0) {
+      // Mark all tricks without ratings as having errors
+      const trickIdsWithoutRating = tricksWithoutRating.map(([trickId]) => trickId);
+      setRatingErrors(new Set(trickIdsWithoutRating));
+      
+      // Find the first trick without a rating and open its modal
+      const firstTrickId = trickIdsWithoutRating[0];
+      setOpenModal(firstTrickId);
+      return;
+    }
+    
+    // Clear all errors if validation passes
+    setRatingErrors(new Set());
+
     try {
       // Save each selected trick to trick_session table
       const savePromises = Object.entries(selectedTricks).map(([trickId, trickData]) => {
@@ -241,16 +304,22 @@ function AddSession() {
     }
   };
 
-  const StarRating = ({ trickId, currentRating }) => {
+  const StarRating = ({ trickId, currentRating, fullWidth = false }) => {
     return (
       <Rating
-        value={currentRating}
+        value={currentRating || 0}
         onChange={(event, newValue) => {
-          if (newValue !== null) {
+          if (newValue !== null && newValue !== 0) {
             handleRatingChange(trickId, newValue);
           }
         }}
-        size="small"
+        size={fullWidth ? "large" : "small"}
+        sx={fullWidth ? { 
+          width: '100%', 
+          justifyContent: 'space-between',
+          '& .MuiRating-icon': { fontSize: '2.5rem' },
+          '& .MuiRating-iconEmpty': { fontSize: '2.5rem' }
+        } : {}}
       />
     );
   };
@@ -417,31 +486,43 @@ function AddSession() {
               return (
                 <Box key={trick.id} sx={{ mb: 2, width: '100%' }}>
                   <Button
-                    variant={isSelected ? "contained" : "outlined"}
+                    variant="outlined"
                     onClick={() => handleTrickButtonClick(trick.id)}
                     fullWidth
                     sx={{ 
-                      justifyContent: 'flex-start',
+                      justifyContent: 'space-between',
                       textTransform: 'none',
                       py: 1.5,
                       mb: 1
                     }}
                   >
-                    <Box sx={{ textAlign: 'left', width: '100%' }}>
-                      <Typography variant="body1" component="div">
-                        {trick.name}
-                      </Typography>
-                      {trick.description && (
+                    <Box sx={{ textAlign: 'left', flex: 1 }}>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                        {trick.is_starred && (
+                          <Star sx={{ color: 'primary.main', fontSize: '1.2rem' }} />
+                        )}
+                        <Typography variant="body1" component="div">
+                          {trick.name}
+                        </Typography>
+                      </Box>
+                      {isSelected && trickData.notes && (
                         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                          {trick.description}
+                          {trickData.notes}
                         </Typography>
                       )}
                       {isSelected && (
                         <Typography variant="caption" display="block" sx={{ mt: 0.5 }}>
-                          Rating: {trickData.rating}/5 {trickData.notes ? '• Has notes' : ''}
+                          {trickData.rating ? (
+                            <>Rating: {trickData.rating}/5</>
+                          ) : (
+                            <>Rating required</>
+                          )}
                         </Typography>
                       )}
                     </Box>
+                    {isSelected && (
+                      <CheckCircle sx={{ color: 'primary.main', ml: 1, flexShrink: 0 }} />
+                    )}
                   </Button>
                   
                   {isSelected && (
@@ -475,12 +556,37 @@ function AddSession() {
                 <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3, pt: 2 }}>
                   <Box>
                     <Typography variant="body2" fontWeight="bold" gutterBottom>
-                      Rating:
+                      Rating: <Typography component="span" variant="body2" color="error">*</Typography>
                     </Typography>
-                    <StarRating 
-                      trickId={openModal} 
-                      currentRating={selectedTricks[openModal].rating} 
-                    />
+                    <Box sx={{ width: '100%' }}>
+                      <StarRating 
+                        trickId={openModal} 
+                        currentRating={selectedTricks[openModal].rating}
+                        fullWidth={true}
+                      />
+                    </Box>
+                    <Box sx={{ mt: 2, display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+                      <Typography variant="caption" color="text.secondary">
+                        1 star: not getting it
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        2 stars: signs of understanding
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        3 stars: success with lure
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        4 stars: success with minimal lure
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        5 stars: success with no lure
+                      </Typography>
+                    </Box>
+                    {!selectedTricks[openModal].rating && ratingErrors.has(openModal) && (
+                      <Typography variant="caption" color="error" sx={{ mt: 0.5, display: 'block' }}>
+                        Please select a rating (1-5 stars)
+                      </Typography>
+                    )}
                   </Box>
                   <TextField
                     label="Notes (optional)"
@@ -494,8 +600,13 @@ function AddSession() {
                 </Box>
               </DialogContent>
               <DialogActions>
-                <Button onClick={handleCloseModal} variant="contained" fullWidth>
-                  Close
+                <Button 
+                  onClick={handleCloseModal} 
+                  variant="contained" 
+                  fullWidth
+                  disabled={!selectedTricks[openModal]?.rating || selectedTricks[openModal]?.rating < 1 || selectedTricks[openModal]?.rating > 5}
+                >
+                  Save
                 </Button>
               </DialogActions>
             </Dialog>
@@ -505,6 +616,7 @@ function AddSession() {
               variant="contained"
               size="large"
               onClick={handleSaveSession}
+              disabled={!areAllRatingsValid()}
               fullWidth
               sx={{ width: '100%' }}
             >

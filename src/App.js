@@ -58,7 +58,7 @@ function App() {
     <Router>
     <div className="App" style={{ overflowX: 'hidden', width: '100%' }}>
         <Navigation />
-        <Box sx={{ paddingTop: '64px' }}>
+        <Box sx={{ paddingTop: '82px' }}>
           <Routes>
             <Route path="/" element={<Summary />} />
             <Route path="/add-session" element={<AddSession />} />

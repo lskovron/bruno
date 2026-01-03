@@ -1,18 +1,53 @@
 // CRUD operations for Tricks
 import { supabase } from './supabaseClient';
+import { getAllTrickSessions } from './sessionService';
 
 // Get all tricks
 export const getAllTricks = async () => {
   const { data: tricks, error } = await supabase
     .from('trick')
-    .select('*')
-    .order('priority', { ascending: true, nullsFirst: false });
+    .select('*');
 
   if (error) {
     console.error('Error fetching tricks:', error);
     throw error;
   }
-  return tricks || [];
+
+  // Fetch trick_session data to get most recent created_at for each trick
+  const trickSessions = await getAllTrickSessions();
+  
+  // Create a map of trick_id -> most recent created_at
+  const trickLastAddedMap = {};
+  trickSessions.forEach(ts => {
+    const trickId = ts.trick_id;
+    const createdAt = new Date(ts.created_at);
+    if (!trickLastAddedMap[trickId] || createdAt > new Date(trickLastAddedMap[trickId])) {
+      trickLastAddedMap[trickId] = ts.created_at;
+    }
+  });
+
+  // Sort tricks: first by is_starred (starred first), then by most recent trick_session created_at (most recent first)
+  const sortedTricks = [...(tricks || [])].sort((a, b) => {
+    // First sort by is_starred (starred tricks first)
+    const aStarred = a.is_starred || false;
+    const bStarred = b.is_starred || false;
+    if (aStarred !== bStarred) {
+      return bStarred ? 1 : -1; // true (starred) comes before false (not starred)
+    }
+
+    // Then sort by most recent trick_session created_at (most recent first)
+    const aLastAdded = trickLastAddedMap[a.id];
+    const bLastAdded = trickLastAddedMap[b.id];
+    
+    if (aLastAdded && bLastAdded) {
+      return new Date(bLastAdded) - new Date(aLastAdded); // Most recent first
+    }
+    if (aLastAdded) return -1; // Tricks with sessions come before tricks without
+    if (bLastAdded) return 1;
+    return 0; // Both have no sessions, maintain original order
+  });
+
+  return sortedTricks;
 };
 
 // Get a single trick by ID

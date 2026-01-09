@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { getAllTricks } from '../utils/trickService';
-import { getAllSessions, getAllTrickSessions } from '../utils/sessionService';
+import { getAllSessions, getAllTrickSessions, updateSession } from '../utils/sessionService';
 import { getAllTrainers } from '../utils/trainerService';
 import MobileWrapper from './MobileWrapper';
 import {
@@ -15,9 +15,16 @@ import {
   TableRow,
   CircularProgress,
   Rating,
-  Chip
+  Chip,
+  IconButton,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogContentText,
+  DialogActions,
+  Button
 } from '@mui/material';
-import { Close } from '@mui/icons-material';
+import { Close, Delete as DeleteIcon } from '@mui/icons-material';
 
 function Summary() {
   const [tricks, setTricks] = useState([]);
@@ -29,6 +36,9 @@ function Summary() {
   const [popupPosition, setPopupPosition] = useState({ top: 0, left: 0 });
   const [arrowOffset, setArrowOffset] = useState(20);
   const tableContainerRef = useRef(null);
+  const [openArchiveDialog, setOpenArchiveDialog] = useState(false);
+  const [sessionToArchive, setSessionToArchive] = useState(null);
+  const [archivingSessionId, setArchivingSessionId] = useState(null);
 
   useEffect(() => {
     fetchData();
@@ -41,10 +51,6 @@ function Summary() {
       setTimeout(() => {
         if (tableContainerRef.current) {
           tableContainerRef.current.scrollLeft = tableContainerRef.current.scrollWidth;
-          // tableContainerRef.current.scrollBy({
-          //   left: tableContainerRef.current.scrollWidth,
-          //   behavior: 'smooth' // adds smooth animation
-          // })
         }
       }, 100);
     }
@@ -60,8 +66,12 @@ function Summary() {
         getAllTrainers()
       ]);
       
-      setTricks(tricksData);
-      setSessions(sessionsData);
+      // Filter out archived tricks and sessions
+      const activeTricks = tricksData.filter(trick => !trick.is_archived);
+      const activeSessions = sessionsData.filter(session => !session.is_archived);
+      
+      setTricks(activeTricks);
+      setSessions(activeSessions);
       setTrickSessions(trickSessionsData);
       setTrainers(trainersData);
     } catch (err) {
@@ -248,6 +258,33 @@ function Summary() {
     setPopupData(null);
   };
 
+  const handleArchiveClick = (session) => {
+    setSessionToArchive(session);
+    setOpenArchiveDialog(true);
+  };
+
+  const handleArchiveConfirm = async () => {
+    if (!sessionToArchive) return;
+
+    try {
+      setArchivingSessionId(sessionToArchive.id);
+      await updateSession(sessionToArchive.id, { is_archived: true });
+      // Refresh the data
+      await fetchData();
+      setOpenArchiveDialog(false);
+      setSessionToArchive(null);
+    } catch (err) {
+      console.error('Error archiving session:', err);
+    } finally {
+      setArchivingSessionId(null);
+    }
+  };
+
+  const handleArchiveCancel = () => {
+    setOpenArchiveDialog(false);
+    setSessionToArchive(null);
+  };
+
   // Close popup when clicking outside
   useEffect(() => {
     if (!popupData) return;
@@ -401,6 +438,45 @@ function Summary() {
                   Success Rating
                 </TableCell>
               </TableRow>
+              <TableRow>
+                <TableCell
+                  sx={{
+                    position: 'sticky',
+                    left: 0,
+                    bgcolor: 'grey.100',
+                    zIndex: 11,
+                    boxShadow: '2px 0 4px rgba(0,0,0,0.1)'
+                  }}
+                />
+                {sessions.map(session => (
+                  <TableCell
+                    key={`archive-${session.id}`}
+                    align="center"
+                    sx={{
+                      bgcolor: 'grey.100',
+                      py: 0.5
+                    }}
+                  >
+                    <IconButton
+                      onClick={() => handleArchiveClick(session)}
+                      size="small"
+                      color="error"
+                      disabled={archivingSessionId === session.id}
+                    >
+                      {archivingSessionId === session.id ? (
+                        <CircularProgress size={16} />
+                      ) : (
+                        <DeleteIcon fontSize="small" />
+                      )}
+                    </IconButton>
+                  </TableCell>
+                ))}
+                <TableCell
+                  sx={{
+                    bgcolor: 'grey.100'
+                  }}
+                />
+              </TableRow>
             </TableHead>
             <TableBody>
               {tricks.map(trick => (
@@ -419,11 +495,22 @@ function Summary() {
                   </TableCell>
                   {sessions.map(session => {
                     const tsData = getTrickSessionData(trick.id, session.id);
-                    const trickExisted = isTrickCreatedBeforeSession(trick, session);
                     const cellColor = tsData ? getRatingColor(tsData.rating) : '#f0f0f0';
                     
-                    // Show X if trick didn't exist yet
-                    if (!trickExisted) {
+                    // Check if trick was created after the session date
+                    let trickCreatedAfterSession = false;
+                    if (trick.created_at) {
+                      const trickCreatedAt = new Date(trick.created_at);
+                      const sessionDate = new Date(session.date);
+                      trickCreatedAt.setHours(0, 0, 0, 0);
+                      sessionDate.setHours(0, 0, 0, 0);
+                      trickCreatedAfterSession = trickCreatedAt > sessionDate;
+                    }
+                    
+                    // Show X only if trick was created AFTER the session date AND there's no session data
+                    // If there's session data (tsData exists), always show the cell regardless of when trick was created
+                    // Don't show X if trick was created on the same day as the session
+                    if (!tsData && trickCreatedAfterSession) {
                       return (
                         <TableCell
                           key={`${trick.id}-${session.id}`}
@@ -482,6 +569,30 @@ function Summary() {
           </Table>
         </TableContainer>
       </Box>
+      <Dialog
+        open={openArchiveDialog}
+        onClose={handleArchiveCancel}
+      >
+        <DialogTitle>Archive Session</DialogTitle>
+        <DialogContent>
+          <DialogContentText>
+            Are you sure you want to archive this session? This will hide it from the summary table.
+          </DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={handleArchiveCancel} disabled={archivingSessionId !== null}>
+            Cancel
+          </Button>
+          <Button 
+            onClick={handleArchiveConfirm} 
+            color="error" 
+            variant="contained"
+            disabled={archivingSessionId !== null}
+          >
+            {archivingSessionId ? <CircularProgress size={24} /> : 'Archive'}
+          </Button>
+        </DialogActions>
+      </Dialog>
     </MobileWrapper>
   );
 }

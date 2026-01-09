@@ -13,13 +13,13 @@ function Navigation() {
   
   const getTabValue = () => {
     if (location.pathname === '/add-session') return 0;
-    if (location.pathname === '/add-trick') return 1;
+    if (location.pathname === '/tricks') return 1;
     if (location.pathname === '/summary' || location.pathname === '/') return 2;
     return false;
   };
 
   const handleChange = (event, newValue) => {
-    const paths = ['/add-session', '/add-trick', '/summary'];
+    const paths = ['/add-session', '/tricks', '/summary'];
     navigate(paths[newValue]);
   };
 
@@ -44,8 +44,8 @@ function Navigation() {
           onChange={handleChange}
           variant="fullWidth"
         >
-          <Tab label="Add Session" />
-          <Tab label="Add Trick" />
+          <Tab label="+ Session" />
+          <Tab label="Tricks" />
           <Tab label="Summary" />
         </Tabs>
       </Box>
@@ -62,7 +62,7 @@ function App() {
           <Routes>
             <Route path="/" element={<Summary />} />
             <Route path="/add-session" element={<AddSession />} />
-            <Route path="/add-trick" element={<AddTrick />} />
+            <Route path="/tricks" element={<AddTrick />} />
             <Route path="/summary" element={<Summary />} />
             <Route path="/success" element={<Success />} />
             <Route path="*" element={<Summary />} />

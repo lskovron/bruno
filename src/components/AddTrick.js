@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { createTrick, getAllTricks, updateTrick } from '../utils/trickService';
+import { getAllTricks, updateTrick } from '../utils/trickService';
 import MobileWrapper from './MobileWrapper';
+import TrickModal from './TrickModal';
 import {
-  TextField,
   Button,
   Table,
   TableBody,
@@ -11,26 +11,28 @@ import {
   TableHead,
   TableRow,
   Paper,
-  Alert,
   Typography,
   Box,
   CircularProgress,
-  Checkbox,
-  FormControlLabel,
-  IconButton
+  IconButton,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogContentText,
+  DialogActions
 } from '@mui/material';
-import { Star, StarBorder } from '@mui/icons-material';
+import { Star, StarBorder, Add as AddIcon, Edit as EditIcon, Delete as DeleteIcon, ExpandMore, ExpandLess } from '@mui/icons-material';
 
 function AddTrick() {
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
-  const [isStarred, setIsStarred] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState(false);
   const [tricks, setTricks] = useState([]);
   const [loadingTricks, setLoadingTricks] = useState(true);
   const [updatingTrickId, setUpdatingTrickId] = useState(null);
+  const [openTrickModal, setOpenTrickModal] = useState(false);
+  const [editingTrick, setEditingTrick] = useState(null);
+  const [archivingTrickId, setArchivingTrickId] = useState(null);
+  const [openArchiveDialog, setOpenArchiveDialog] = useState(false);
+  const [trickToArchive, setTrickToArchive] = useState(null);
+  const [expandedDescriptions, setExpandedDescriptions] = useState(new Set());
 
   useEffect(() => {
     fetchTricks();
@@ -40,36 +42,13 @@ function AddTrick() {
     try {
       setLoadingTricks(true);
       const allTricks = await getAllTricks();
-      setTricks(allTricks);
+      // Filter out archived tricks
+      const activeTricks = allTricks.filter(trick => !trick.is_archived);
+      setTricks(activeTricks);
     } catch (err) {
       console.error('Error fetching tricks:', err);
     } finally {
       setLoadingTricks(false);
-    }
-  };
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setLoading(true);
-    setError('');
-    setSuccess(false);
-
-    try {
-      await createTrick({
-        name: name.trim(),
-        description: description.trim() || null,
-        is_starred: isStarred
-      });
-      setSuccess(true);
-      setName('');
-      setDescription('');
-      setIsStarred(false);
-      // Refresh the tricks list
-      await fetchTricks();
-    } catch (err) {
-      setError(err.message || 'Failed to create trick');
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -81,88 +60,93 @@ function AddTrick() {
       await fetchTricks();
     } catch (err) {
       console.error('Error toggling starred status:', err);
-      setError(err.message || 'Failed to update starred status');
     } finally {
       setUpdatingTrickId(null);
     }
   };
 
+  const handleEditTrick = (trick) => {
+    setEditingTrick(trick);
+    setOpenTrickModal(true);
+  };
+
+  const handleCloseModal = () => {
+    setOpenTrickModal(false);
+    setEditingTrick(null);
+  };
+
+  const handleArchiveClick = (trick) => {
+    setTrickToArchive(trick);
+    setOpenArchiveDialog(true);
+  };
+
+  const handleArchiveConfirm = async () => {
+    if (!trickToArchive) return;
+
+    try {
+      setArchivingTrickId(trickToArchive.id);
+      await updateTrick(trickToArchive.id, { is_archived: true });
+      // Refresh the tricks list
+      await fetchTricks();
+      setOpenArchiveDialog(false);
+      setTrickToArchive(null);
+    } catch (err) {
+      console.error('Error archiving trick:', err);
+    } finally {
+      setArchivingTrickId(null);
+    }
+  };
+
+  const handleArchiveCancel = () => {
+    setOpenArchiveDialog(false);
+    setTrickToArchive(null);
+  };
+
+  const toggleDescription = (trickId) => {
+    setExpandedDescriptions(prev => {
+      const newSet = new Set(prev);
+      if (newSet.has(trickId)) {
+        newSet.delete(trickId);
+      } else {
+        newSet.add(trickId);
+      }
+      return newSet;
+    });
+  };
+
   return (
     <MobileWrapper>
-      <Typography variant="h4" component="h1" gutterBottom>
-        Add Trick
-      </Typography>
-      <form onSubmit={handleSubmit}>
-        {error && (
-          <Alert severity="error" sx={{ mb: 2 }}>
-            {error}
-          </Alert>
-        )}
-        {success && (
-          <Alert severity="success" sx={{ mb: 2 }}>
-            Trick created successfully!
-          </Alert>
-        )}
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, mb: 3, width: '100%' }}>
-          <TextField
-            label="Name"
-            required
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            disabled={loading}
-            fullWidth
-            sx={{ width: '100%' }}
-          />
-          <FormControlLabel
-            control={
-              <Checkbox
-                checked={isStarred}
-                onChange={(e) => setIsStarred(e.target.checked)}
-                disabled={loading}
-              />
-            }
-            label="Starred"
-          />
-          <TextField
-            label="Description (optional)"
-            multiline
-            rows={3}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            disabled={loading}
-            fullWidth
-            sx={{ width: '100%' }}
-          />
-          <Button
-            type="submit"
-            variant="contained"
-            disabled={loading}
-            fullWidth
-            sx={{ width: '100%' }}
-          >
-            {loading ? <CircularProgress size={24} /> : 'Save'}
-          </Button>
-        </Box>
-      </form>
-
-      <Box sx={{ mt: 5 }}>
-        <Typography variant="h5" component="h2" gutterBottom>
-          Existing Tricks
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
+        <Typography variant="h4" component="h1">
+          Tricks
         </Typography>
+        <Button
+          variant="contained"
+          startIcon={<AddIcon />}
+          onClick={() => {
+            setEditingTrick(null);
+            setOpenTrickModal(true);
+          }}
+        >
+          Add Trick
+        </Button>
+      </Box>
+
+      <Box>
         {loadingTricks ? (
           <Box sx={{ display: 'flex', justifyContent: 'center', p: 3 }}>
             <CircularProgress />
           </Box>
         ) : tricks.length === 0 ? (
           <Typography variant="body1" color="text.secondary">
-            No tricks yet. Create one above!
+            No tricks yet. Click "Add Trick" to create one!
           </Typography>
         ) : (
           <TableContainer component={Paper} sx={{ width: '100%', overflowX: 'auto' }}>
             <Table sx={{ width: '100%', tableLayout: 'auto' }}>
               <TableHead>
                 <TableRow>
-                  <TableCell>Starred</TableCell>
+                  <TableCell>Actions</TableCell>
                   <TableCell>Name</TableCell>
                   <TableCell>Description</TableCell>
                 </TableRow>
@@ -171,23 +155,82 @@ function AddTrick() {
                 {tricks.map((trick) => (
                   <TableRow key={trick.id}>
                     <TableCell>
-                      <IconButton
-                        onClick={() => handleToggleStarred(trick.id, trick.is_starred)}
-                        disabled={updatingTrickId === trick.id}
-                        size="small"
-                        color={trick.is_starred ? 'primary' : 'default'}
-                      >
-                        {updatingTrickId === trick.id ? (
-                          <CircularProgress size={20} />
-                        ) : trick.is_starred ? (
-                          <Star />
-                        ) : (
-                          <StarBorder />
-                        )}
-                      </IconButton>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                        <IconButton
+                          onClick={() => handleToggleStarred(trick.id, trick.is_starred)}
+                          disabled={updatingTrickId === trick.id}
+                          size="small"
+                          color={trick.is_starred ? 'primary' : 'default'}
+                        >
+                          {updatingTrickId === trick.id ? (
+                            <CircularProgress size={20} />
+                          ) : trick.is_starred ? (
+                            <Star />
+                          ) : (
+                            <StarBorder />
+                          )}
+                        </IconButton>
+                        <IconButton
+                          onClick={() => handleEditTrick(trick)}
+                          size="small"
+                          color="primary"
+                        >
+                          <EditIcon />
+                        </IconButton>
+                        <IconButton
+                          onClick={() => handleArchiveClick(trick)}
+                          size="small"
+                          color="error"
+                          disabled={archivingTrickId === trick.id}
+                        >
+                          {archivingTrickId === trick.id ? (
+                            <CircularProgress size={20} />
+                          ) : (
+                            <DeleteIcon />
+                          )}
+                        </IconButton>
+                      </Box>
                     </TableCell>
-                    <TableCell>{trick.name}</TableCell>
-                    <TableCell sx={{ wordBreak: 'break-word' }}>{trick.description || '-'}</TableCell>
+                    <TableCell>
+                      {trick.name}
+                    </TableCell>
+                    <TableCell
+                      onClick={() => trick.description && toggleDescription(trick.id)}
+                      sx={{
+                        cursor: trick.description ? 'pointer' : 'default'
+                      }}
+                    >
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                        <Box
+                          sx={{
+                            flex: 1,
+                            maxWidth: '300px',
+                            overflow: expandedDescriptions.has(trick.id) ? 'visible' : 'hidden',
+                            textOverflow: expandedDescriptions.has(trick.id) ? 'clip' : 'ellipsis',
+                            whiteSpace: expandedDescriptions.has(trick.id) ? 'normal' : 'nowrap',
+                            wordBreak: expandedDescriptions.has(trick.id) ? 'break-word' : 'normal'
+                          }}
+                        >
+                          {trick.description || '-'}
+                        </Box>
+                        {trick.description && (
+                          <IconButton
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleDescription(trick.id);
+                            }}
+                            size="small"
+                            sx={{ p: 0.5, flexShrink: 0 }}
+                          >
+                            {expandedDescriptions.has(trick.id) ? (
+                              <ExpandLess fontSize="small" />
+                            ) : (
+                              <ExpandMore fontSize="small" />
+                            )}
+                          </IconButton>
+                        )}
+                      </Box>
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -195,6 +238,38 @@ function AddTrick() {
           </TableContainer>
         )}
       </Box>
+      <TrickModal
+        open={openTrickModal}
+        onClose={handleCloseModal}
+        trick={editingTrick}
+        onSuccess={() => {
+          fetchTricks();
+        }}
+      />
+      <Dialog
+        open={openArchiveDialog}
+        onClose={handleArchiveCancel}
+      >
+        <DialogTitle>Archive Trick</DialogTitle>
+        <DialogContent>
+          <DialogContentText>
+            Are you sure you want to archive "{trickToArchive?.name}"? This will hide it from the tricks list.
+          </DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={handleArchiveCancel} disabled={archivingTrickId !== null}>
+            Cancel
+          </Button>
+          <Button 
+            onClick={handleArchiveConfirm} 
+            color="error" 
+            variant="contained"
+            disabled={archivingTrickId !== null}
+          >
+            {archivingTrickId ? <CircularProgress size={24} /> : 'Archive'}
+          </Button>
+        </DialogActions>
+      </Dialog>
     </MobileWrapper>
   );
 }

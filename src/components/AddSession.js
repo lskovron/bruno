@@ -4,6 +4,7 @@ import { getAllTricks } from '../utils/trickService';
 import { createTrickSession, createSession, getAllSessions } from '../utils/sessionService';
 import { getAllTrainers, createTrainer } from '../utils/trainerService';
 import MobileWrapper from './MobileWrapper';
+import TrickModal from './TrickModal';
 import {
   Typography,
   Box,
@@ -43,6 +44,7 @@ function AddSession() {
   const [trainerError, setTrainerError] = useState('');
   const [openModal, setOpenModal] = useState(null); // trickId or null
   const [ratingErrors, setRatingErrors] = useState(new Set()); // Set of trickIds with rating errors
+  const [openTrickModal, setOpenTrickModal] = useState(false);
 
   // Helper to get current time in Mountain Time
   const getMountainTime = () => {
@@ -98,15 +100,21 @@ function AddSession() {
   }, []);
 
 
-  const fetchTricks = async () => {
+  const fetchTricks = async (showLoading = true) => {
     try {
-      setLoading(true);
+      if (showLoading) {
+        setLoading(true);
+      }
       const allTricks = await getAllTricks();
-      setTricks(allTricks);
+      // Filter out archived tricks
+      const activeTricks = allTricks.filter(trick => !trick.is_archived);
+      setTricks(activeTricks);
     } catch (err) {
       console.error('Error fetching tricks:', err);
     } finally {
-      setLoading(false);
+      if (showLoading) {
+        setLoading(false);
+      }
     }
   };
 
@@ -475,9 +483,19 @@ function AddSession() {
               </Box>
             </Box>
           </Paper>
-          <Typography variant="h5" component="h2" gutterBottom sx={{ mt: 3 }}>
-            Select Tricks
-          </Typography>
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mt: 3, mb: 2 }}>
+            <Typography variant="h5" component="h2">
+              Select Tricks
+            </Typography>
+            <Button
+              variant="outlined"
+              startIcon={<AddIcon />}
+              onClick={() => setOpenTrickModal(true)}
+              size="small"
+            >
+              Add Trick
+            </Button>
+          </Box>
           <Box sx={{ width: '100%' }}>
             {tricks.map((trick) => {
               const isSelected = !!selectedTricks[trick.id];
@@ -625,6 +643,15 @@ function AddSession() {
           </Box>
         </Box>
       )}
+      <TrickModal
+        open={openTrickModal}
+        onClose={() => setOpenTrickModal(false)}
+        onSuccess={() => {
+          // Refresh tricks list without showing loading spinner
+          // This preserves all selectedTricks data (ratings and notes)
+          fetchTricks(false);
+        }}
+      />
     </MobileWrapper>
   );
 }

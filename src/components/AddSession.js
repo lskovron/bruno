@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getAllTricks } from '../utils/trickService';
-import { createTrickSession, createSession, getAllSessions } from '../utils/sessionService';
+import { createTrickSession, createSession, getAllSessions, getAllTrickSessions } from '../utils/sessionService';
 import { getAllTrainers, createTrainer } from '../utils/trainerService';
+import { sortTricks } from '../utils/trickSorting';
 import MobileWrapper from './MobileWrapper';
 import TrickModal from './TrickModal';
 import {
@@ -105,10 +106,17 @@ function AddSession() {
       if (showLoading) {
         setLoading(true);
       }
-      const allTricks = await getAllTricks();
-      // Filter out archived tricks
+      const [allTricks, sessionsData, trickSessionsData] = await Promise.all([
+        getAllTricks(),
+        getAllSessions(),
+        getAllTrickSessions()
+      ]);
+      // Filter out archived tricks and sessions
       const activeTricks = allTricks.filter(trick => !trick.is_archived);
-      setTricks(activeTricks);
+      const activeSessions = sessionsData.filter(session => !session.is_archived);
+      // Sort tricks: 1) starred, 2) most recent session, 3) alphabetical
+      const sortedTricks = sortTricks(activeTricks, activeSessions, trickSessionsData);
+      setTricks(sortedTricks);
     } catch (err) {
       console.error('Error fetching tricks:', err);
     } finally {
@@ -200,7 +208,13 @@ function AddSession() {
   };
 
   const handleCloseModal = () => {
+    const trickId = openModal;
     setOpenModal(null);
+    
+    // If the trick doesn't have a rating, unselect it
+    if (trickId && (!selectedTricks[trickId]?.rating || selectedTricks[trickId]?.rating < 1)) {
+      handleRemoveTrick(trickId);
+    }
   };
 
   const handleRemoveTrick = (trickId) => {

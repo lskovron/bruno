@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { getAllTricks } from '../utils/trickService';
 import { getAllSessions, getAllTrickSessions, updateSession } from '../utils/sessionService';
 import { getAllTrainers } from '../utils/trainerService';
+import { sortTricks } from '../utils/trickSorting';
 import MobileWrapper from './MobileWrapper';
 import {
   Typography,
@@ -24,7 +25,7 @@ import {
   DialogActions,
   Button
 } from '@mui/material';
-import { Close, Delete as DeleteIcon } from '@mui/icons-material';
+import { Close, Delete as DeleteIcon, Star } from '@mui/icons-material';
 
 function Summary() {
   const [tricks, setTricks] = useState([]);
@@ -65,12 +66,15 @@ function Summary() {
         getAllTrickSessions(),
         getAllTrainers()
       ]);
-      
+
       // Filter out archived tricks and sessions
       const activeTricks = tricksData.filter(trick => !trick.is_archived);
       const activeSessions = sessionsData.filter(session => !session.is_archived);
-      
-      setTricks(activeTricks);
+
+      // Sort tricks: 1) starred, 2) most recent session, 3) alphabetical
+      const sortedTricks = sortTricks(activeTricks, activeSessions, trickSessionsData);
+
+      setTricks(sortedTricks);
       setSessions(activeSessions);
       setTrickSessions(trickSessionsData);
       setTrainers(trainersData);
@@ -108,15 +112,15 @@ function Summary() {
   // Helper to check if a trick existed before a session date
   const isTrickCreatedBeforeSession = (trick, session) => {
     if (!trick.created_at) return true; // If no created_at, assume it always existed
-    
+
     const trickCreatedAt = new Date(trick.created_at);
     const sessionDate = new Date(session.date);
-    
+
     // Compare dates (ignore time, just compare the date)
     // Set both to midnight for accurate date comparison
     trickCreatedAt.setHours(0, 0, 0, 0);
     sessionDate.setHours(0, 0, 0, 0);
-    
+
     return trickCreatedAt <= sessionDate;
   };
 
@@ -154,8 +158,8 @@ function Summary() {
     // If date is in YYYY-MM-DD format, create a date object
     const date = new Date(dateStr + 'T00:00:00');
     // Format in Mountain Time timezone
-    const formattedDate = date.toLocaleDateString('en-US', { 
-      month: 'short', 
+    const formattedDate = date.toLocaleDateString('en-US', {
+      month: 'short',
       day: 'numeric',
       timeZone: 'America/Denver'
     });
@@ -172,7 +176,7 @@ function Summary() {
   // Get color based on rating (1-5: RdYlGn scale - Red to Yellow to Green)
   const getRatingColor = (rating) => {
     if (!rating || rating === 0) return '#f0f0f0'; // Light gray for no rating
-    
+
     // RdYlGn color scale: Red (bad) -> Orange -> Yellow -> Yellow-Green -> Green (good)
     const colors = {
       1: '#fee5d9', // Light red (from #d73027)
@@ -181,14 +185,14 @@ function Summary() {
       4: '#e6f598', // Light yellow-green (from #abdda4)
       5: '#c7e9b4'  // Light green (from #66bd63)
     };
-    
+
     return colors[rating] || '#f0f0f0';
   };
 
   const handleCellClick = (e, trick, session, tsData) => {
     if (tsData) {
       const rect = e.currentTarget.getBoundingClientRect();
-      
+
       // Get trainer names for this session
       const trainerNames = [];
       if (session.trainer_ids && Array.isArray(session.trainer_ids)) {
@@ -199,46 +203,46 @@ function Summary() {
           }
         });
       }
-      
+
       // Calculate popup position, ensuring it stays on screen
       const popupWidth = 220; // Approximate popup width
       const popupHeight = 150; // Approximate popup height
       const padding = 10; // Padding from screen edge
-      
+
       const cellCenterX = rect.left + rect.width / 2;
       let left = cellCenterX - popupWidth / 2 + window.scrollX;
       let top = rect.bottom + window.scrollY + 5;
       let arrowLeft = popupWidth / 2; // Default: arrow at center
-      
+
       // Adjust horizontal position if popup would go off right edge
       if (left + popupWidth > window.innerWidth - padding) {
         const adjustment = (left + popupWidth) - (window.innerWidth - padding);
         left = window.innerWidth - popupWidth - padding;
         arrowLeft = popupWidth / 2 + adjustment;
       }
-      
+
       // Adjust horizontal position if popup would go off left edge
       if (left < padding) {
         const adjustment = padding - left;
         left = padding;
         arrowLeft = popupWidth / 2 - adjustment;
       }
-      
+
       // Adjust vertical position if popup would go off bottom edge
       if (top + popupHeight > window.innerHeight + window.scrollY - padding) {
         // Position above the cell instead
         top = rect.top + window.scrollY - popupHeight - 5;
       }
-      
+
       // Ensure it doesn't go off top edge
       if (top < window.scrollY + padding) {
         top = window.scrollY + padding;
       }
-      
+
       // Calculate arrow offset to point to cell center
       const cellCenterRelativeToPopup = cellCenterX - left;
       arrowLeft = Math.max(15, Math.min(popupWidth - 15, cellCenterRelativeToPopup));
-      
+
       setPopupPosition({
         top: top,
         left: left
@@ -371,7 +375,7 @@ function Summary() {
               </Typography>
             </Box>
           </Box>
-          
+
           {popupData.trainerNames && popupData.trainerNames.length > 0 && (
             <Box sx={{ mb: 1 }}>
               <Typography variant="caption" fontWeight="bold" display="block" gutterBottom>
@@ -488,15 +492,21 @@ function Summary() {
                       bgcolor: 'background.paper',
                       zIndex: 10,
                       fontWeight: 'bold',
-                      boxShadow: '2px 0 4px rgba(0,0,0,0.1)'
+                      boxShadow: '2px 0 4px rgba(0,0,0,0.1)',
+                      px: 1
                     }}
                   >
-                    {trick.name}
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25 }}>
+                      {trick.is_starred && (
+                        <Star sx={{ fontSize: '0.75rem', color: 'primary.main' }} />
+                      )}
+                      {trick.name}
+                    </Box>
                   </TableCell>
                   {sessions.map(session => {
                     const tsData = getTrickSessionData(trick.id, session.id);
                     const cellColor = tsData ? getRatingColor(tsData.rating) : '#f0f0f0';
-                    
+
                     // Check if trick was created after the session date
                     let trickCreatedAfterSession = false;
                     if (trick.created_at) {
@@ -506,7 +516,7 @@ function Summary() {
                       sessionDate.setHours(0, 0, 0, 0);
                       trickCreatedAfterSession = trickCreatedAt > sessionDate;
                     }
-                    
+
                     // Show X only if trick was created AFTER the session date AND there's no session data
                     // If there's session data (tsData exists), always show the cell regardless of when trick was created
                     // Don't show X if trick was created on the same day as the session
@@ -538,7 +548,7 @@ function Summary() {
                         </TableCell>
                       );
                     }
-                    
+
                     return (
                       <TableCell
                         key={`${trick.id}-${session.id}`}
@@ -583,9 +593,9 @@ function Summary() {
           <Button onClick={handleArchiveCancel} disabled={archivingSessionId !== null}>
             Cancel
           </Button>
-          <Button 
-            onClick={handleArchiveConfirm} 
-            color="error" 
+          <Button
+            onClick={handleArchiveConfirm}
+            color="error"
             variant="contained"
             disabled={archivingSessionId !== null}
           >
